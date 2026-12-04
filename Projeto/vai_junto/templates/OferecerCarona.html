@@ -34,7 +34,9 @@
       <input id="vagas" name="vagas" type="number" min="1" max="8" value="{{ dados.vagas|default:1 }}" required>
       <label for="transporte">Transporte</label>
       <select id="transporte" name="transporte">
-        <option value="Carro">Carro</option><option value="Moto">Moto</option><option value="Van">Van</option>
+        {% for tipo in opcoes_transporte %}
+          <option value="{{ tipo }}" {% if dados.transporte == tipo %}selected{% endif %}>{{ tipo }}</option>
+        {% endfor %}
       </select>
       <label for="referencia">Ponto de referência (opcional)</label>
       <input id="referencia" name="referencia" type="text" value="{{ dados.referencia }}">

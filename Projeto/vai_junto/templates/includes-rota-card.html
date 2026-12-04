@@ -8,17 +8,17 @@
       <h3><a href="{% url 'perfil' rota.id_usuario.id_usuario %}">{{ rota.id_usuario.nome }}</a></h3>
       <span class="selo-verificado">✓ Estudante</span>
     </div>
-    <p class="rota-destino">
-      <a href="{% url 'rota_detalhes' rota.id_rota %}">{{ rota.origem }} <span>→</span> {{ rota.id_instituicao.sigla }}</a>
-    </p>
+    <p class="rota-destino">{{ rota.trajeto|default:rota.origem }}</p>
     <div class="rota-metadados">
       <span>🚘 {{ rota.referencia|default:"Ponto de encontro a combinar" }}</span>
       <span>◷ {% for h in rota.horarios.all %}{{ h.get_dia_display }} {{ h.horario|time:"H:i" }}{% if not forloop.last %} · {% endif %}{% empty %}{{ rota.horario|time:"H:i" }}{% endfor %}</span>
     </div>
   </div>
   <div class="rota-lateral">
-    <span class="vagas">{% if rota.vagas > 0 %}{{ rota.vagas_livres|default:rota.vagas }}/{{ rota.vagas }} {% else %}{{ rota.vagas }} {% endif %}{% if rota.vagas == 1 %}vaga{% else %}vagas{% endif %}</span>
-    <a class="ver-rota" href="{% url 'rota_detalhes' rota.id_rota %}">Ver rota <span>→</span></a>
+    {% if rota.transporte and rota.transporte != 'A combinar' %}
+      <span class="transporte">{{ rota.transporte }}</span>
+    {% endif %}
+    <span class="vagas">{% if rota.vagas > 0 %}{% with livres=rota.vagas_livres|default_if_none:rota.vagas %}{{ livres }} vaga{% if livres != 1 %}s{% endif %}{% endwith %}{% else %}{{ rota.vagas }} vagas{% endif %}</span>
   </div>
   {% if usuario_logado and not rota.eh_dono and usuario_logado.papel != 'dar' %}
     <div class="rota-acao">

@@ -27,7 +27,7 @@
           <p class="painel-texto">Informe seu e-mail cadastrado e a gente te manda um link para definir uma nova senha.</p>
           <div class="painel-card">
             <strong>🔒 Link por e-mail</strong>
-            <span>O link vale por 1 hora e só pode ser usado uma vez. Nesta demonstração, o e-mail aparece no terminal onde o servidor está rodando.</span>
+            <span>O link vale por 1 hora e só pode ser usado uma vez. O e-mail chega na caixa de entrada do endereço informado.</span>
           </div>
         </div>
       </div>
@@ -57,7 +57,7 @@
           <p class="sub">Se esse e-mail estiver cadastrado, você vai receber um link para redefinir a senha.</p>
           <div class="painel-card">
             <strong>Onde está o e-mail?</strong>
-            <span>Nesta demonstração, o e-mail aparece no <b>terminal onde o servidor está rodando</b> — abra o terminal e copie o link que ele mostrou.</span>
+            <span>O link foi enviado para <b>{{ dados.email }}</b>. Se não aparecer em alguns minutos, olhe a caixa de spam ou lixo eletrônico.</span>
           </div>
           <p class="rodape-form">Lembrou a senha? <a href="{% url 'login' %}">Entrar</a></p>
         </section>

@@ -285,3 +285,29 @@ body.grupo-info-page {
 .grupo-info-page .valor-combinado { margin: 8px 0 0; font-size: 14px; color: #334155; }
 .grupo-info-page .valor-combinado strong { color: #15803d; }
 .grupo-info-page .valor-combinado.sem-valor { color: #94a3b8; font-size: 13px; }
+
+/* sair do grupo (passageiro): botão-pílula discreto, centrado */
+.grupo-info-page .sair-grupo {
+  margin-top: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.grupo-info-page .btn-sair {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  background: #fef2f2;
+  color: #dc2626;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 11px 24px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background .18s;
+}
+.grupo-info-page .btn-sair:hover { background: #fee2e2; }
+.grupo-info-page .btn-sair svg { width: 16px; height: 16px; }
+.grupo-info-page .sair-dica { font-size: 12px; color: #94a3b8; text-align: center; max-width: 340px; }

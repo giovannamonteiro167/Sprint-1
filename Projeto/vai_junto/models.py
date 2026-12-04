@@ -124,8 +124,11 @@ class Solicitacao(models.Model):
 
 class Grupo(models.Model):
     id_grupo = models.AutoField(primary_key=True)
-    rota = models.OneToOneField(Rota, on_delete=models.CASCADE,
-                                db_column='id_rota', related_name='grupo')
+    # FK (não 1-pra-1): quando o grupo é encerrado e nasce outro pra mesma
+    # rota, o antigo fica guardado como histórico e o novo começa com o
+    # chat zerado
+    rota = models.ForeignKey(Rota, on_delete=models.CASCADE,
+                             db_column='id_rota', related_name='grupos_da_rota')
     nome = models.CharField(max_length=255)
     foto = models.FileField(upload_to='grupos/', null=True, blank=True,
                             db_column='foto')

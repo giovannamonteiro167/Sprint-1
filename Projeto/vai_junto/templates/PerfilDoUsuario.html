@@ -85,7 +85,7 @@
           <span class="perfil-icone">🛣️</span>
           <div class="perfil-row-texto">
             <span>Rota</span>
-            <strong><a class="perfil-link" href="{% url 'rota_detalhes' rota.id_rota %}">{{ rota.origem }} → {{ rota.id_instituicao.sigla }}</a></strong>
+            <strong>{{ rota.trajeto|default:rota.origem }}</strong>
           </div>
         </div>
         {% endif %}
@@ -109,7 +109,7 @@
               {% endif %}
             </strong>
           </div>
-          {% if rota.grupo %}<a class="perfil-chip-grupo" href="{% url 'grupo_detalhes' rota.grupo.id_grupo %}">Ver grupo →</a>{% endif %}
+          {% if rota.grupo_ativo %}<a class="perfil-chip-grupo" href="{% url 'grupo_detalhes' rota.grupo_ativo.id_grupo %}">Ver grupo →</a>{% endif %}
         </div>
         {% endif %}
       {% empty %}

@@ -129,9 +129,28 @@ MEDIA_ROOT = BASE_DIR / "media"
 
 
 # Email
-# Sem SMTP configurado: o "e-mail" é impresso no terminal do servidor
-# (perfeito pra demonstração - o link de redefinir senha aparece lá).
-# Em produção, basta trocar pelo backend SMTP.
-EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
-DEFAULT_FROM_EMAIL = "vaijunto <nao-responda@vaijunto.com.br>"
+# Lê EMAIL_HOST_USER e EMAIL_HOST_PASSWORD do arquivo .env (na pasta Projeto/)
+# quando ele existe; também aceita as variáveis de ambiente. Sem os dois,
+# cai no modo console: o "e-mail" é impresso no terminal do servidor.
+import os
+
+_env = BASE_DIR / ".env"
+if _env.exists():
+    for _linha in _env.read_text().splitlines():
+        _linha = _linha.strip()
+        if _linha and not _linha.startswith("#") and "=" in _linha:
+            _chave, _valor = _linha.split("=", 1)
+            os.environ.setdefault(_chave.strip(), _valor.strip().strip('"').strip("'"))
+
+if os.environ.get("EMAIL_HOST_USER") and os.environ.get("EMAIL_HOST_PASSWORD"):
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    EMAIL_HOST = "smtp.gmail.com"
+    EMAIL_PORT = 587
+    EMAIL_USE_TLS = True
+    EMAIL_HOST_USER = os.environ["EMAIL_HOST_USER"]
+    EMAIL_HOST_PASSWORD = os.environ["EMAIL_HOST_PASSWORD"]
+    DEFAULT_FROM_EMAIL = f"vaijunto <{EMAIL_HOST_USER}>"
+else:
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+    DEFAULT_FROM_EMAIL = "vaijunto <nao-responda@vaijunto.com.br>"
 DEFAULT_AUTO_FIELD = 'django.db.models.AutoField'

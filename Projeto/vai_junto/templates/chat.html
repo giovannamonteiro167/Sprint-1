@@ -31,7 +31,7 @@
         {% endif %}
         <div class="topo-info">
           <div class="nome">{{ grupo.nome }}</div>
-          <div class="status">{{ grupo.rota.origem }} → {{ grupo.rota.id_instituicao.sigla }} · {{ grupo.usuarios.count }} membro{{ grupo.usuarios.count|pluralize }}{% if grupo.valor_pessoa_fmt %} · R$ {{ grupo.valor_pessoa_fmt }}/pessoa{% elif grupo.valor_total_fmt %} · R$ {{ grupo.valor_total_fmt }}{% endif %}</div>
+          <div class="status">{{ trajeto }} · {{ grupo.usuarios.count }} membro{{ grupo.usuarios.count|pluralize }}{% if grupo.valor_pessoa_fmt %} · R$ {{ grupo.valor_pessoa_fmt }}/pessoa{% elif grupo.valor_total_fmt %} · R$ {{ grupo.valor_total_fmt }}{% endif %}</div>
         </div>
       </a>
       <a class="logo" href="{% url 'home' %}"><img src="{% static 'css/img/logo.png' %}" alt="vaijunto – caronas universitárias"></a>
@@ -104,14 +104,26 @@
         }).addTo(mapa);
         mapa.setView([-22.911, -43.23], 12);  // Rio enquanto geocodifica
         // Geocodifica os endereços um a um (Nominatim pede no máx. 1 req/s)
-        var coords = [];
+        var coords = new Array(pontos.length);
+        function pontosDaRota() {
+          // a rota recomeça na última parada concluída e segue só pelas pendentes
+          var idx = [], ultimaFeita = -1, i;
+          for (i = 0; i < pontos.length; i++) if (pontos[i].feita) ultimaFeita = i;
+          if (ultimaFeita >= 0) idx.push(ultimaFeita);
+          for (i = 0; i < pontos.length; i++) if (!pontos[i].feita) idx.push(i);
+          var pts = [];
+          for (i = 0; i < idx.length; i++) if (coords[idx[i]]) pts.push(coords[idx[i]]);
+          return pts;
+        }
         function desenharRota() {
-          if (!coords.length) return;
-          var bounds = L.latLngBounds(coords);
-          mapa.fitBounds(bounds, {padding: [24, 24]});
+          var marcados = [], i;
+          for (i = 0; i < coords.length; i++) if (coords[i]) marcados.push(coords[i]);
+          if (!marcados.length) return;
+          var pts = pontosDaRota();
           // OSRM (gratuito, sem chave): devolve a rota real seguindo as ruas.
           // Se falhar, cai na linha reta ligando os pontos.
-          var waypoints = coords.map(function (c) { return c[1] + ',' + c[0]; }).join(';');
+          if (pts.length < 2) { mapa.fitBounds(L.latLngBounds(marcados), {padding: [24, 24]}); return; }
+          var waypoints = pts.map(function (c) { return c[1] + ',' + c[0]; }).join(';');
           fetch('https://router.project-osrm.org/route/v1/driving/' + waypoints + '?geometries=geojson&overview=full')
             .then(function (r) { return r.json(); })
             .then(function (res) {
@@ -120,12 +132,12 @@
                 var geometria = res.routes[0].geometry.coordinates.map(function (c) { return [c[1], c[0]]; });
                 linha = L.polyline(geometria, {color: '#2563eb', weight: 4, opacity: .8}).addTo(mapa);
               } else {
-                linha = L.polyline(coords, {color: '#2563eb', weight: 4, opacity: .8, dashArray: '8 8'}).addTo(mapa);
+                linha = L.polyline(pts, {color: '#2563eb', weight: 4, opacity: .8, dashArray: '8 8'}).addTo(mapa);
               }
               mapa.fitBounds(linha.getBounds(), {padding: [24, 24]});
             })
             .catch(function () {
-              L.polyline(coords, {color: '#2563eb', weight: 4, opacity: .8, dashArray: '8 8'}).addTo(mapa);
+              L.polyline(pts, {color: '#2563eb', weight: 4, opacity: .8, dashArray: '8 8'}).addTo(mapa);
             });
         }
         (function proximo(i) {
@@ -138,7 +150,7 @@
             .then(function (res) {
               if (res.length) {
                 var c = [parseFloat(res[0].lat), parseFloat(res[0].lon)];
-                coords.push(c);
+                coords[i] = c;
                 L.marker(c).addTo(mapa).bindPopup(pontos[i].rotulo);
               }
             })

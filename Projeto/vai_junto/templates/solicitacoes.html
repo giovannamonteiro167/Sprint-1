@@ -74,6 +74,15 @@
       margin-bottom: 12px;
     }
 
+    .aluno-link {
+      text-decoration: none;
+      color: inherit;
+    }
+
+    .aluno-link:hover .nome {
+      text-decoration: underline;
+    }
+
     .foto {
       width: 44px;
       height: 44px;
@@ -182,14 +191,14 @@
     </div>
 
     <div class="solicitacao">
-      <div class="aluno">
+      <a class="aluno aluno-link" href="{% url 'perfil' sol.solicitante.id_usuario %}">
         <div class="foto">{{ sol.solicitante.nome|slice:":2"|upper }}</div>
         <div class="info">
           <div class="nome">{{ sol.solicitante.nome }}</div>
           <div class="detalhe">{{ sol.solicitante.email }}</div>
           <div class="verificado">Matrícula verificada</div>
         </div>
-      </div>
+      </a>
       <div class="botoes">
         <form method="post" action="{% url 'confirmar_solicitacao' sol.id %}" style="flex:1;">
           {% csrf_token %}
@@ -209,7 +218,7 @@
 
     {% for sol in enviadas %}
     <div class="solicitacao">
-      <div class="aluno" style="margin-bottom:0;">
+      <a class="aluno aluno-link" style="margin-bottom:0;" href="{% if sol.tipo == 'pedido' %}{% url 'perfil' sol.rota.id_usuario.id_usuario %}{% else %}{% url 'perfil' sol.destinatario.id_usuario %}{% endif %}">
         <div class="foto">{% if sol.tipo == 'pedido' %}{{ sol.rota.id_usuario.nome|slice:":2"|upper }}{% else %}{{ sol.destinatario.nome|slice:":2"|upper }}{% endif %}</div>
         <div class="info">
           <div class="nome">
@@ -219,7 +228,7 @@
           <div class="detalhe">{{ sol.rota.origem }} → {{ sol.rota.id_instituicao.sigla }} · {{ sol.criada_em|date:"d/m H:i" }}</div>
         </div>
         <span class="status status-{{ sol.status }}">{{ sol.status|capfirst }}</span>
-      </div>
+      </a>
     </div>
     {% empty %}
     <p style="text-align:center; color: #64748B; font-size:14px;">Você ainda não enviou nenhuma solicitação.</p>

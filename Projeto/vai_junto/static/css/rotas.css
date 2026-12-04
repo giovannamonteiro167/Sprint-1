@@ -103,3 +103,5 @@
 .solicitacao-enviada.rt-cheio{background:#fee2e2;color:#b91c1c}
 /* Ícone de chat nos botões/links (SVG herda a cor do texto) */
 .icone-chat{vertical-align:-2px;margin-right:5px}
+/* meio de transporte da rota (diferencia "Andre van" de "Andre carro") */
+.pagina-rotas .rota-lateral .transporte{padding:6px 10px;border-radius:8px;background:#e0e7ff;color:#1e3a8a;font-size:11px;font-weight:800;white-space:nowrap}

@@ -7,15 +7,14 @@
     <title>Carona confirmada | VaiJunto</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/confirmacao_carona.css' %}">
+    <link rel="stylesheet" href="{% static 'css/confirmacao_de_carona.css' %}">
 </head>
 <body class="conf-body">
 
     <header class="conf-topo">
         <div class="conf-topo-interno">
-            <a class="conf-logo" href="{% url 'grupos_rota' %}">
-                vai<b>junto</b>
-                <small>CARONAS UNIVERSITÁRIAS</small>
+            <a class="conf-logo" href="{% url 'home' %}">
+                <img class="conf-logo-img" src="{% static 'css/img/logo.png' %}" alt="vaijunto – caronas universitárias">
             </a>
             <div class="conf-avatar">{{ usuario_logado.nome|first|upper }}</div>
         </div>
@@ -112,7 +111,7 @@
 
         <div class="conf-botoes">
             {% if grupo %}
-                <a class="conf-botao principal" href="{% url 'grupo_detalhes' grupo.id_grupo %}">Ir para o grupo</a>
+                <a class="conf-botao principal" href="{% url 'grupo_chat' grupo.id_grupo %}">Ir para o grupo</a>
             {% endif %}
             <a class="conf-botao secundario" href="{% url 'grupos_rota' %}">Voltar aos grupos</a>
         </div>

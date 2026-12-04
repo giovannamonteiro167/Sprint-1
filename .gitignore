@@ -5,3 +5,5 @@ venv/
 Projeto/venv/
 __pycache__/
 *.pyc
+.env
+Projeto/.env

@@ -42,6 +42,7 @@ urlpatterns = [
     path('grupos/<int:grupo_id>/info/', views.grupo_info, name='grupo_info'),
     path('grupos/<int:grupo_id>/editar/', views.grupo_editar, name='grupo_editar'),
     path('grupos/<int:grupo_id>/remover/<int:usuario_id>/', views.grupo_remover_membro, name='grupo_remover_membro'),
+    path('grupos/<int:grupo_id>/sair/', views.grupo_sair, name='grupo_sair'),
     path('grupos/<int:grupo_id>/iniciar-percurso/', views.percurso_iniciar, name='percurso_iniciar'),
     path('percursos/<int:percurso_id>/encerrar/', views.percurso_encerrar, name='percurso_encerrar'),
     path('paradas/<int:parada_id>/concluir/', views.parada_concluir, name='parada_concluir'),

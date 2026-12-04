@@ -50,14 +50,27 @@ def anota_lotacao(rota):
     '''Lotação do grupo da rota: as vagas do veículo são só pros passageiros
     (o motorista não ocupa vaga). Completa a rota com n_passageiros,
     vagas_livres e grupo_cheio.'''
-    grupo = Grupo.objects.filter(rota=rota).first()
-    if grupo and grupo.encerrado:
-        grupo = None  # encerrado ou vazio (legado): a rota volta a ter todas as vagas
+    # a rota pode ter vários grupos ao longo do tempo: vale o ativo mais
+    # recente; encerrado/vazio (legado) devolve todas as vagas
+    grupo = None
+    for g in Grupo.objects.filter(rota=rota).order_by('-id_grupo'):
+        if not g.encerrado:
+            grupo = g
+            break
     rota.n_passageiros = (grupo.usuarios.exclude(pk=rota.id_usuario_id).count()
                           if grupo else 0)
     rota.vagas_livres = max(0, rota.vagas - rota.n_passageiros)
     # vagas=0 é dado legado/inconsistente: não trava a rota, só não mostra contador
     rota.grupo_cheio = rota.vagas > 0 and rota.vagas_livres == 0
+    # trajeto completo do card: saída → parada de cada passageiro → chegada
+    trechos = [rota.origem]
+    if grupo:
+        for p in grupo.usuarios.exclude(pk=rota.id_usuario_id).order_by('nome'):
+            rota_p = ultima_rota(p)
+            if rota_p:
+                trechos.append(rota_p.origem)
+    trechos.append(rota.id_instituicao.sigla)
+    rota.trajeto = ' → '.join(trechos)
 
 
 def anota_valor(grupo):
@@ -281,6 +294,12 @@ def oferecer_carona(request):
     if not usuario:
         return redirect('login')
 
+    # só aparecem os meios de transporte que a pessoa cadastrou no perfil;
+    # quem ainda não cadastrou nenhum vê a lista completa (o 1º cadastra)
+    opcoes_transporte = [v.tipo for v in usuario.veiculos.filter(vagas__gt=0)]
+    if not opcoes_transporte:
+        opcoes_transporte = ['Carro', 'Moto', 'Van']
+
     erro = None
     if request.method == 'POST':
         dados = request.POST
@@ -304,10 +323,10 @@ def oferecer_carona(request):
             erro = 'Selecione uma instituição válida.'
         elif not horarios:
             erro = 'Escolha pelo menos um dia e informe o horário de saída de cada dia marcado.'
-        elif dados.get('transporte') not in {'Carro', 'Moto', 'Van'}:
-            erro = 'Selecione um meio de transporte válido.'
-        elif not 1 <= vagas <= {'Carro': 4, 'Moto': 1, 'Van': 8}[dados.get('transporte')]:
-            limite = {'Carro': 4, 'Moto': 1, 'Van': 8}[dados.get('transporte')]
+        elif dados.get('transporte') not in opcoes_transporte:
+            erro = 'Selecione um dos meios de transporte que você cadastrou.'
+        elif not 1 <= vagas <= {'Carro': 4, 'Moto': 1, 'Bicicleta': 1, 'Van': 8}[dados.get('transporte')]:
+            limite = {'Carro': 4, 'Moto': 1, 'Bicicleta': 1, 'Van': 8}[dados.get('transporte')]
             erro = '%s permite no máximo %d vaga(s).' % (dados.get('transporte'), limite)
         else:
             criar_rota(
@@ -319,10 +338,19 @@ def oferecer_carona(request):
                 transporte=dados.get('transporte', 'Carro'),
                 vagas=vagas,
             )
-            # o veículo usado na rota entra (ou atualiza) na lista de veículos dele
-            Veiculo.objects.update_or_create(
+            # o veículo usado na rota entra (ou atualiza) na lista de veículos
+            # dele. Conta mista pode ter o mesmo tipo como preferência
+            # (vagas=0) E como veículo (vagas>0): mexe só no de motorista.
+            veiculo = Veiculo.objects.filter(
                 id_usuario=usuario, tipo=dados.get('transporte'),
-                defaults={'vagas': vagas})
+                vagas__gt=0).first()
+            if veiculo:
+                veiculo.vagas = vagas
+                veiculo.save(update_fields=['vagas'])
+            else:
+                Veiculo.objects.create(
+                    id_usuario=usuario, tipo=dados.get('transporte'),
+                    vagas=vagas)
             # passageiro que publica uma rota passa a dar carona também
             if usuario.papel == 'pegar':
                 usuario.papel = 'ambos'
@@ -334,6 +362,7 @@ def oferecer_carona(request):
         'dados': request.POST,
         'dias': dias_do_formulario(request.POST if request.method == 'POST' else None),
         'instituicoes': Instituicao.objects.all(),
+        'opcoes_transporte': opcoes_transporte,
     })
 
 
@@ -435,12 +464,24 @@ def cadastro(request):
                     prefs = [t for t in d.getlist('pref_veiculos') if t in LIMITE_VAGAS]
                     transporte = prefs[0] if prefs else 'A combinar'
                     vagas = 0
-                criar_rota(
-                    horarios,
-                    id_usuario=usuario, id_instituicao=instituicao, origem=origem,
-                    referencia=d.get('referencia', '').strip() or None,
-                    transporte=transporte,
-                    vagas=vagas)
+                if papel in ('dar', 'ambos'):
+                    # um veículo = uma rota: quem tem van E carro aparece
+                    # no Descobrir com as duas ("Andre van" e "Andre carro")
+                    for tipo_v, vagas_v in veiculos:
+                        criar_rota(
+                            horarios,
+                            id_usuario=usuario, id_instituicao=instituicao,
+                            origem=origem,
+                            referencia=d.get('referencia', '').strip() or None,
+                            transporte=tipo_v,
+                            vagas=vagas_v)
+                else:
+                    criar_rota(
+                        horarios,
+                        id_usuario=usuario, id_instituicao=instituicao, origem=origem,
+                        referencia=d.get('referencia', '').strip() or None,
+                        transporte=transporte,
+                        vagas=vagas)
 
                 request.session['usuario_id'] = usuario.id_usuario
                 return redirect('rotas')
@@ -466,9 +507,12 @@ def _contexto_descobrir(usuario, q=''):
         lista = list(Rota.objects.select_related('id_usuario', 'id_instituicao'))
         # o usuário logado nunca vê as próprias rotas no Descobrir,
         # e só aparecem rotas de quem DÁ carona (motorista ou os dois)
+        # vagas>0: trajeto de passageiro (vagas=0) de quem virou misto/
+        # motorista NÃO pode aparecer como carona oferecida
         lista = [r for r in lista
                  if r.id_usuario_id != usuario.id_usuario
-                 and r.id_usuario.papel in ('dar', 'ambos')]
+                 and r.id_usuario.papel in ('dar', 'ambos')
+                 and r.vagas > 0]
         if q:
             lista = [r for r in lista if q.lower() in r.origem.lower()]
 
@@ -477,6 +521,10 @@ def _contexto_descobrir(usuario, q=''):
                            for s in Solicitacao.objects.filter(solicitante=usuario)}
     meus_grupos = {g.rota_id: g.id_grupo
                    for g in usuario.grupos.all() if not g.encerrado}
+    # "aceita" só é estado atual enquanto o grupo existe e eu estou nele;
+    # senão o card volta a mostrar o botão de solicitar
+    minhas_solicitacoes = {rid: st for rid, st in minhas_solicitacoes.items()
+                           if st != 'aceita' or rid in meus_grupos}
     for r in lista:
         r.eh_dono = r.id_usuario_id == usuario.id_usuario
         r.minha_solicitacao = minhas_solicitacoes.get(r.id_rota)
@@ -492,7 +540,7 @@ def _contexto_descobrir(usuario, q=''):
     minha_rota = ultima_rota(usuario)
     if minha_rota and usuario.papel == 'pegar':
         sugestoes = [m for m in buscar_matches(minha_rota)
-                     if m.id_usuario.papel in ('dar', 'ambos')]
+                     if m.id_usuario.papel in ('dar', 'ambos') and m.vagas > 0]
         for m in sugestoes:
             m.eh_dono = False
             m.minha_solicitacao = minhas_solicitacoes.get(m.id_rota)
@@ -503,6 +551,13 @@ def _contexto_descobrir(usuario, q=''):
     elif minha_rota and usuario.papel in ('dar', 'ambos'):
         ofertas = {s.destinatario_id: s.status
                    for s in Solicitacao.objects.filter(rota=minha_rota, tipo='oferta')}
+        # oferta aceita só aparece enquanto a pessoa está no grupo ativo
+        grupo_ativo = Grupo.objects.filter(
+            rota=minha_rota, encerrado_em__isnull=True).first()
+        membros_ativos = (set(grupo_ativo.usuarios.values_list('id_usuario', flat=True))
+                          if grupo_ativo else set())
+        ofertas = {uid: st for uid, st in ofertas.items()
+                   if st != 'aceita' or uid in membros_ativos}
         sugestoes_pass = [m for m in buscar_matches(minha_rota)
                           if m.id_usuario.papel in ('pegar', 'ambos')]
         for m in sugestoes_pass:
@@ -569,9 +624,9 @@ def rotas(request):
                   _contexto_descobrir(usuario, request.GET.get('q', '')))
 
 def rota_detalhes(request, rota_id):
-    rota = get_object_or_404(Rota, id_rota=rota_id)
-    return render(request, 'rota.html', {'rota': rota,
-                                         'usuario_logado': usuario_logado(request)})
+    # a página de detalhes da rota foi aposentada: quem chegar por um link
+    # antigo cai na tela de descobrir, que já mostra o trajeto completo
+    return redirect('rotas')
 
 
 def usuarios(request):
@@ -601,6 +656,14 @@ def usuario_remover(request, usuario_id):
 def perfil(request, usuario_id):
     usuario = get_object_or_404(Usuario, id_usuario=usuario_id)
     rotas = usuario.rotas.all()
+    # grupo ativo de cada rota (a rota pode ter vários grupos ao longo do
+    # tempo: o link "Ver grupo" aponta pro mais recente não encerrado)
+    grupos_ativos = {}
+    for g in (Grupo.objects.filter(rota__in=rotas, encerrado_em__isnull=True)
+              .order_by('-id_grupo')):
+        grupos_ativos.setdefault(g.rota_id, g)
+    for r in rotas:
+        r.grupo_ativo = grupos_ativos.get(r.id_rota)
     # caronas contadas = PERCURSOS CONCLUÍDOS (o motorista encerra no chat).
     # Entrar no grupo (carona aceita) não conta: a viagem só aconteceu de
     # verdade quando um percurso foi encerrado. O motorista é membro do
@@ -861,9 +924,40 @@ def mudar_papel(request):
                 status='pendente').delete()
             usuario.papel = papel
             usuario.save(update_fields=['papel'])
+            if papel == 'pegar':
+                # virou só passageiro: os grupos em que ela é a motorista
+                # encerram (o histórico fica salvo, como grupo esvaziado).
+                # As rotas continuam guardadas: voltam se ela der carona de novo.
+                Grupo.objects.filter(rota__id_usuario=usuario,
+                                     encerrado_em__isnull=True).update(
+                    encerrado_em=timezone.now())
+            elif papel == 'dar':
+                # virou só motorista: sai dos grupos em que é passageiro,
+                # como se saísse de cada um (vaga libera; grupo que esvazia
+                # encerra, com o histórico salvo)
+                grupos_como_passageiro = (Grupo.objects
+                                          .filter(usuarios=usuario,
+                                                  encerrado_em__isnull=True)
+                                          .exclude(rota__id_usuario=usuario))
+                for g in grupos_como_passageiro:
+                    g.usuarios.remove(usuario)
+                    for carona in g.caronas.all():
+                        carona.passageiros.remove(usuario)
+                    if not g.usuarios.exclude(pk=g.rota.id_usuario_id).exists():
+                        g.encerrado_em = timezone.now()
+                        g.save(update_fields=['encerrado_em'])
     if usuario.papel in ('dar', 'ambos') and not usuario.rotas.exists():
         return redirect('oferecer_carona')
     return redirect('perfil', usuario_id=usuario.id_usuario)
+
+
+def _em_grupo_ativo(rota, *pessoas):
+    '''True se existe grupo NÃO encerrado da rota com todas essas pessoas.'''
+    grupo = (Grupo.objects.filter(rota=rota, encerrado_em__isnull=True)
+             .order_by('-id_grupo').first())
+    if not grupo:
+        return False
+    return all(grupo.usuarios.filter(pk=p.pk).exists() for p in pessoas)
 
 
 @login_necessario
@@ -879,8 +973,12 @@ def contatar(request, rota_id):
     if request.method == 'POST':
         sol, criada = Solicitacao.objects.get_or_create(
             rota=rota, solicitante=request.usuario, tipo='pedido')
-        if not criada and sol.status == 'recusada':
-            # pediu de novo depois de recusado: volta a ficar pendente
+        # aceita só trava enquanto o grupo da carona existe e a pessoa está
+        # nele: grupo encerrado/apagado (ou ela removida) libera pra pedir
+        # de novo, igual ao recusada
+        if not criada and (sol.status == 'recusada'
+                           or (sol.status == 'aceita'
+                               and not _em_grupo_ativo(rota, request.usuario))):
             sol.status = 'pendente'
             sol.respondida_em = None
             sol.save()
@@ -904,8 +1002,11 @@ def ofertar_carona(request, rota_id, usuario_id):
         sol, criada = Solicitacao.objects.get_or_create(
             rota=rota, tipo='oferta', destinatario=alvo,
             defaults={'solicitante': request.usuario})
-        if not criada and sol.status == 'recusada':
-            # ofereceu de novo depois de recusado: volta a ficar pendente
+        # mesma regra do contatar: oferta aceita não trava para sempre —
+        # sem grupo ativo com a pessoa, volta a ficar pendente
+        if not criada and (sol.status == 'recusada'
+                           or (sol.status == 'aceita'
+                               and not _em_grupo_ativo(rota, alvo))):
             sol.status = 'pendente'
             sol.respondida_em = None
             sol.save()
@@ -943,21 +1044,35 @@ def grupo_chat(request, grupo_id):
     anota_valor(grupo)
     percurso_ativo = (grupo.percursos.filter(status='em_andamento')
                       .prefetch_related('paradas').first())
-    # pontos pro mapa do percurso (Leaflet): saída, cada passageiro com
-    # endereço cadastrado e a chegada. Quem não tem endereço fica de fora
-    # do mapa (mas continua na lista de paradas).
+    # pontos pro mapa do percurso (Leaflet), montados das PARADAS: quem já
+    # foi concluída sai do traçado — a rota recomeça na última parada feita
+    # e segue só pelas que faltam. Quem não tem endereço fica de fora do
+    # mapa (mas continua na lista de paradas).
     pontos_mapa = []
     if percurso_ativo:
         rota = grupo.rota
-        pontos_mapa.append({'rotulo': f'Saída: {rota.origem}',
-                            'q': f'{rota.origem}, Rio de Janeiro'})
-        for p in grupo.usuarios.exclude(pk=rota.id_usuario_id).order_by('nome'):
-            rota_p = ultima_rota(p)
-            if rota_p:
-                pontos_mapa.append({'rotulo': f'Buscar {p.nome.split()[0]}',
-                                    'q': f'{rota_p.origem}, Rio de Janeiro'})
-        pontos_mapa.append({'rotulo': f'Chegada: {rota.id_instituicao.sigla}',
-                            'q': f'{rota.id_instituicao.nome}, Rio de Janeiro'})
+        for parada in percurso_ativo.paradas.all().order_by('ordem'):
+            if parada.passageiro_id:
+                rota_p = ultima_rota(parada.passageiro)
+                q = f'{rota_p.origem}, Rio de Janeiro' if rota_p else None
+            elif parada.descricao.startswith('Chegada'):
+                q = f'{rota.id_instituicao.nome}, Rio de Janeiro'
+            else:
+                q = f'{rota.origem}, Rio de Janeiro'
+            if q:
+                feita = parada.status == 'concluida'
+                pontos_mapa.append({
+                    'rotulo': ('✓ ' if feita else '') + parada.descricao,
+                    'q': q, 'feita': feita})
+    # trajeto completo do grupo pro título do chat: saída → parada de cada
+    # passageiro → chegada na instituição (mesma ordem das paradas do percurso)
+    trechos = [grupo.rota.origem]
+    for p in grupo.usuarios.exclude(pk=grupo.rota.id_usuario_id).order_by('nome'):
+        rota_p = ultima_rota(p)
+        if rota_p:
+            trechos.append(rota_p.origem)
+    trechos.append(grupo.rota.id_instituicao.sigla)
+    trajeto = ' → '.join(trechos)
     passados = list(grupo.percursos.filter(status='concluido')
                     .prefetch_related('paradas'))
     for p in passados:
@@ -971,6 +1086,7 @@ def grupo_chat(request, grupo_id):
         'percurso_ativo': percurso_ativo,
         'percursos_passados': passados,
         'pontos_mapa': pontos_mapa,
+        'trajeto': trajeto,
     })
 
 
@@ -1046,6 +1162,24 @@ def grupo_remover_membro(request, grupo_id, usuario_id):
             grupo.save(update_fields=['encerrado_em'])
             return redirect('grupos_rota')
     return redirect('grupo_chat', grupo_id=grupo.id_grupo)
+
+
+@login_necessario
+def grupo_sair(request, grupo_id):
+    '''O passageiro sai do grupo por conta própria (e das caronas dele).
+    O motorista não sai por aqui: o grupo é dele. Sem passageiros, o grupo
+    é encerrado, mesma regra de quando o motorista remove alguém.'''
+    grupo = get_object_or_404(Grupo, id_grupo=grupo_id)
+    if (request.method == 'POST'
+            and grupo.rota.id_usuario_id != request.usuario.pk
+            and grupo.usuarios.filter(pk=request.usuario.pk).exists()):
+        grupo.usuarios.remove(request.usuario)
+        for carona in grupo.caronas.all():
+            carona.passageiros.remove(request.usuario)
+        if not grupo.usuarios.exclude(pk=grupo.rota.id_usuario_id).exists():
+            grupo.encerrado_em = timezone.now()
+            grupo.save(update_fields=['encerrado_em'])
+    return redirect('grupos_rota')
 
 
 @login_necessario
@@ -1133,13 +1267,14 @@ def confirmar_solicitacao(request, solicitacao_id):
     except ValueError:
         data = date.today()
 
-    grupo, _ = Grupo.objects.get_or_create(
-        rota=rota,
-        defaults={'nome': f'{rota.origem} → {rota.id_instituicao.sigla}'})
-    if grupo.encerrado:
-        # tinha ficado sem passageiros: reabre com a nova entrada
-        grupo.encerrado_em = None
-        grupo.save(update_fields=['encerrado_em'])
+    grupo = (Grupo.objects.filter(rota=rota, encerrado_em__isnull=True)
+             .order_by('-id_grupo').first())
+    if grupo is None or grupo.encerrado:
+        # cada grupo novo = chat zerado: o encerrado fica guardado como
+        # histórico, não reabre
+        grupo = Grupo.objects.create(
+            rota=rota,
+            nome=f'{rota.origem} → {rota.id_instituicao.sigla}')
     # as vagas do veículo são o limite de passageiros do grupo: grupo cheio
     # = solicitação recusada e ninguém mais entra (o motorista não ocupa vaga)
     ja_no_grupo = grupo.usuarios.filter(pk=passageiro.pk).exists()
@@ -1151,7 +1286,10 @@ def confirmar_solicitacao(request, solicitacao_id):
         return redirect('grupos_rota')
     grupo.usuarios.add(rota.id_usuario, passageiro)
 
-    carona = Carona.objects.filter(rota=rota, data=data).first()
+    # a carona é DO GRUPO ATIVO: sem o filtro de grupo, uma carona velha
+    # (do grupo encerrado) era reaproveitada e o botão "Ir para o grupo"
+    # apontava pro grupo antigo
+    carona = Carona.objects.filter(grupo=grupo, data=data).first()
     if carona is None:
         carona = Carona.objects.create(grupo=grupo, rota=rota, data=data, status='confirmada')
 
